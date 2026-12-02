@@ -30,7 +30,7 @@ Read the one that matches, in `references/`:
 | Web app | `web.md` | Draft, no script yet |
 | CLI or server | `cli-server.md` | Draft, no script yet |
 
-For a draft recipe, write the script from its outline and tell the user this path is less travelled. For a surface with no recipe, keep the six properties below and say what you built.
+For a draft recipe, write the script from its outline and tell the user this path is less travelled. For a surface with no recipe, keep the properties below and say what you built.
 
 ## 3. Write the script
 
@@ -41,7 +41,8 @@ One script with these commands: `doctor`, `build`, `state` (prints the build sta
 - **A build stamp:** the commit plus a hash of uncommitted source, new untracked files included. The drive command refuses a build that does not match the checkout.
 - **A clean start per run** unless asked to keep data, including settings the sandbox keeps between runs (location, locale, cookies).
 - **A crash check** before evidence is taken.
-- **Evidence in a git-ignored folder**, never overwritten, with one manifest line per run: name, time, build stamp, and the arguments quoted so `replay` can run it again. Add the folder to `.gitignore`; `doctor` fails if it is not ignored.
+- **A pass only with evidence from this build.** Every step a run depends on (install, launch, capture) fails the run when it fails, and a run counts only when its evidence exists and is not empty. Reusing installed data (`--keep`) still runs the current build.
+- **Evidence in a git-ignored folder**, never overwritten, with one manifest line per run: name, time, build stamp, and the arguments stored as data, never as shell text, so `replay` can run it again without `eval`. Add the folder to `.gitignore`; `doctor` fails if it is not ignored.
 - **Cleanup** that stops only what the script started and never deletes evidence.
 
 ## 4. Write the skill

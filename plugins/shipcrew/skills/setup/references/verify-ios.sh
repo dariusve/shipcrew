@@ -54,6 +54,7 @@ DERIVED=${VERIFY_DERIVED:-/tmp/verify-$SLUG-dd}
 RUN=${VERIFY_RUN:-$REPO/tmp/verify/$(date +%Y-%m-%d)}   # must be git-ignored
 APP="$DERIVED/Build/Products/Debug-iphonesimulator/$PRODUCT.app"
 STAMP="$DERIVED/verify-stamp.txt"
+INSTALLED="$DERIVED/installed.txt"   # "<simulator id> <stamp>" of the installed app
 LOCK="$DERIVED.lock"
 
 # What the build was made from: the commit, the list of changed files, the
@@ -97,22 +98,59 @@ sim_udid() {
     sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/'
 }
 
+die() { echo "FAIL  $*" >&2; exit 1; }
+
+# Launch arguments go into the manifest as data, never as shell text: each
+# one hex-encoded behind an "x" (a lone "x" is an empty argument), separated
+# by spaces. Replay decodes them into an array; nothing from the manifest is
+# ever run through the shell.
+encode_args() {
+  local a out=""
+  for a in "$@"; do
+    out+="x$(printf '%s' "$a" | od -An -tx1 -v | tr -d ' \n') "
+  done
+  printf '%s' "${out% }"
+}
+
+decode_args() {   # $1: an encoded column. Sets ARGS; fails on anything else.
+  local re='^x([0-9a-f][0-9a-f])*$' tok a toks=()
+  ARGS=()
+  read -r -a toks <<<"$1"
+  for tok in ${toks[@]+"${toks[@]}"}; do
+    [[ "$tok" =~ $re ]] || return 1
+    # Not printf -v: on bash 3.2 an empty result there reuses the previous
+    # call's, so an empty argument would repeat the one before it. The dot
+    # keeps trailing newlines through the command substitution.
+    a=$(printf '%b.' "$(printf '%s' "${tok#x}" | sed 's/../\\x&/g')")
+    a=${a%.}
+    ARGS+=("$a")
+  done
+}
+
 ensure_sim() {
   UDID=$(sim_udid)
   if [[ -z "$UDID" ]]; then
     # No runtime given: simctl picks the newest one the device supports.
-    UDID=$(xcrun simctl create "$SIM_NAME" "$SIM_DEVICE")
+    UDID=$(xcrun simctl create "$SIM_NAME" "$SIM_DEVICE") || die "could not create simulator $SIM_NAME"
     echo "created simulator $SIM_NAME $UDID" >&2
   fi
-  xcrun simctl boot "$UDID" 2>/dev/null || true
+  [[ -n "$UDID" ]] || die "no simulator id for $SIM_NAME"
+  xcrun simctl boot "$UDID" 2>/dev/null || true   # fails when already booted
   xcrun simctl bootstatus "$UDID" -b >/dev/null 2>&1 || true
   if [[ -n "$LOCALE" && "$(xcrun simctl spawn "$UDID" defaults read -g AppleLocale 2>/dev/null)" != "$LOCALE" ]]; then
-    xcrun simctl spawn "$UDID" defaults write -g AppleLocale -string "$LOCALE"
-    xcrun simctl spawn "$UDID" defaults write -g AppleLanguages -array "${LOCALE%%_*}"
+    xcrun simctl spawn "$UDID" defaults write -g AppleLocale -string "$LOCALE" || die "could not set locale"
+    xcrun simctl spawn "$UDID" defaults write -g AppleLanguages -array "${LOCALE%%_*}" || die "could not set language"
     xcrun simctl shutdown "$UDID" 2>/dev/null || true
-    xcrun simctl boot "$UDID"
+    xcrun simctl boot "$UDID" || die "could not boot $SIM_NAME"
     xcrun simctl bootstatus "$UDID" -b >/dev/null 2>&1 || true
   fi
+}
+
+# Install this build and remember it, so --keep can tell when the app on the
+# simulator is an older build than the one the manifest will name.
+install_app() {
+  xcrun simctl install "$UDID" "$APP" || die "could not install $APP"
+  echo "$UDID $(cat "$STAMP")" >"$INSTALLED"
 }
 
 cmd_build() {
@@ -148,41 +186,56 @@ cmd_doctor() {
   return $ok
 }
 
+# Manifest columns, tab-separated: name, time, build stamp, result ("ok
+# <appearance> <text size> <location> <file>" or "CRASHED"), the arguments
+# for reading (display only, never run), the arguments encoded for replay.
 cmd_shoot() {
   local name=${1:?shoot needs a name}; shift
-  # The whole invocation, quoted, so replay can run it again exactly.
-  local argv=""
-  [[ $# -gt 0 ]] && argv=$(printf '%q ' "$@")
+  [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "a shot name is letters, digits, . _ - (got: $name)"
+  local shown="" encoded
+  [[ $# -gt 0 ]] && shown=$(printf '%q ' "$@")
+  encoded=$(encode_args "$@")
   local wait=8 appearance=light where="" size=large keep=0
   while [[ $# -gt 0 && "$1" != "--" ]]; do
     case "$1" in
-      --wait) wait=$2; shift 2 ;;
-      --appearance) appearance=$2; shift 2 ;;
-      --at) where=$2; shift 2 ;;
-      --text-size) size=$2; shift 2 ;;
+      --wait) wait=${2:?--wait needs seconds}; shift 2 ;;
+      --appearance) appearance=${2:?--appearance needs light or dark}; shift 2 ;;
+      --at) where=${2:?--at needs lat,lon}; shift 2 ;;
+      --text-size) size=${2:?--text-size needs a size}; shift 2 ;;
       --keep) keep=1; shift ;;
       *) echo "unknown option $1" >&2; exit 2 ;;
     esac
   done
   [[ "${1:-}" == "--" ]] && shift
-  cmd_doctor >/dev/null || { cmd_doctor; exit 1; }
+  cmd_doctor >/dev/null || { cmd_doctor >&2; exit 1; }
+  local stamp
+  stamp=$(cat "$STAMP")
   ensure_sim
-  mkdir -p "$RUN"
+  mkdir -p "$RUN" || die "could not create $RUN"
   xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
   if [[ $keep -eq 0 ]]; then
     # A clean install per shot: data left by one state must not show in the next.
     xcrun simctl uninstall "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
-    xcrun simctl install "$UDID" "$APP"
-    seed_app "$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)"
+    install_app
+    local container
+    container=$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data) || die "no data container for $BUNDLE"
+    seed_app "$container"
     for service in $GRANTS; do
       xcrun simctl privacy "$UDID" grant "$service" "$BUNDLE" 2>/dev/null || true
     done
+  elif ! xcrun simctl get_app_container "$UDID" "$BUNDLE" app >/dev/null 2>&1; then
+    die "--keep needs the app installed on $SIM_NAME; shoot once without --keep first"
+  elif [[ "$(cat "$INSTALLED" 2>/dev/null || true)" != "$UDID $stamp" ]]; then
+    # --keep keeps the data, not the binary. Installing over the app replaces
+    # it and leaves its data container in place.
+    echo "note  the app on $SIM_NAME is not this build; installing this one over it (data kept)" >&2
+    install_app
   fi
   xcrun simctl ui "$UDID" appearance "$appearance" >/dev/null 2>&1 || true
   xcrun simctl ui "$UDID" content_size "$size" >/dev/null 2>&1 || true
   # The simulator keeps its location between launches; clear it unless asked.
   if [[ -n "$where" ]]; then
-    xcrun simctl location "$UDID" set "$where"
+    xcrun simctl location "$UDID" set "$where" || die "could not set location $where"
   else
     xcrun simctl location "$UDID" clear >/dev/null 2>&1 || true
   fi
@@ -191,48 +244,66 @@ cmd_shoot() {
   # Never overwrite evidence: a report from an earlier round may cite it.
   local out="$RUN/$name.png" n=2
   while [[ -e "$out" ]]; do out="$RUN/$name-$n.png"; n=$((n + 1)); done
-  xcrun simctl launch "$UDID" "$BUNDLE" ${BASE_ARGS[@]+"${BASE_ARGS[@]}"} "$@" >/dev/null
-  sleep "$wait"
+  xcrun simctl launch "$UDID" "$BUNDLE" ${BASE_ARGS[@]+"${BASE_ARGS[@]}"} "$@" >/dev/null ||
+    die "could not launch $BUNDLE"
+  sleep "$wait" || die "bad --wait: $wait"
   # Read the list whole first: grep -q closing the pipe early fails it under pipefail.
   # The label is UIKitApplication:<bundle>[...]; the bracket stops com.x.App
   # from matching a running com.x.AppWidget.
   local running
   running=$(xcrun simctl spawn "$UDID" launchctl list 2>/dev/null || true)
   if [[ "$running" != *"UIKitApplication:${BUNDLE}["* ]]; then
-    echo "FAIL  the app is not running $wait s after launch (crash?)" >&2
-    printf '%s\t%s\t%s\tCRASHED\t%s\n' "$name" "$(date +%H:%M:%S)" "$(cat "$STAMP")" "$argv" >>"$RUN/manifest.tsv"
-    exit 1
+    printf '%s\t%s\t%s\tCRASHED\t%s\t%s\n' "$name" "$(date +%H:%M:%S)" "$stamp" "$shown" "$encoded" >>"$RUN/manifest.tsv"
+    die "the app is not running $wait s after launch (crash?)"
   fi
-  xcrun simctl io "$UDID" screenshot --type png "$out" >/dev/null
-  printf '%s\t%s\t%s\t%s %s %s %s\t%s\n' "$name" "$(date +%H:%M:%S)" "$(cat "$STAMP")" \
-    "$appearance" "$size" "${where:-no-location}" "$(basename "$out")" "$argv" >>"$RUN/manifest.tsv"
+  xcrun simctl io "$UDID" screenshot --type png "$out" >/dev/null || die "screenshot failed"
+  [[ -s "$out" ]] || { rm -f "$out"; die "the screenshot at $out is missing or empty"; }
+  printf '%s\t%s\t%s\tok %s %s %s %s\t%s\t%s\n' "$name" "$(date +%H:%M:%S)" "$stamp" \
+    "$appearance" "$size" "${where:-no-location}" "$(basename "$out")" "$shown" "$encoded" \
+    >>"$RUN/manifest.tsv" || die "could not write $RUN/manifest.tsv"
   echo "$out"
 }
 
 # Rerun shots on the current build: after a fix, the states that passed
-# before are checked again, not only the one that failed.
+# before are checked again, not only the one that failed. A shot counts only
+# when it exits 0, leaves a non-empty screenshot, and its manifest row names
+# that file and the current build.
 cmd_replay() {
-  local manifest="$RUN/manifest.tsv" name argv done_count=0 failed=0
+  local manifest="$RUN/manifest.tsv" name row out rc stamp passed=0 failed=0
   local names=()
-  [[ -f "$manifest" ]] || { echo "FAIL  no manifest at $manifest" >&2; exit 1; }
+  [[ -f "$manifest" ]] || die "no manifest at $manifest"
+  cmd_doctor >/dev/null || { cmd_doctor >&2; exit 1; }
+  stamp=$(cat "$STAMP")
   if [[ $# -gt 0 ]]; then
     names=("$@")
   else
-    while IFS= read -r name; do names+=("$name"); done < <(cut -f1 "$manifest" | awk '!seen[$0]++')
+    while IFS= read -r name; do names+=("$name"); done < <(cut -f1 "$manifest" | awk 'NF && !seen[$0]++')
   fi
-  [[ ${#names[@]} -gt 0 ]] || { echo "nothing to replay in $manifest"; return 0; }
+  [[ ${#names[@]} -gt 0 ]] || die "nothing to replay in $manifest"
   for name in "${names[@]}"; do
-    argv=$(awk -F'\t' -v n="$name" '$1 == n { a = $5; found = 1 } END { if (found) print a "." }' "$manifest")
-    if [[ -z "$argv" ]]; then echo "skip  $name: not in $manifest" >&2; continue; fi
-    argv=${argv%.}
-    # A subshell, so one failed shot does not stop the rest.
-    if (eval "cmd_shoot \"\$name\" $argv"); then
-      done_count=$((done_count + 1))
+    row=$(awk -F'\t' -v n="$name" '$1 == n { r = $0 } END { print r }' "$manifest")
+    if [[ -z "$row" ]]; then
+      echo "FAIL  $name: not in $manifest" >&2; failed=$((failed + 1)); continue
+    fi
+    if [[ $(awk -F'\t' '{ print NF }' <<<"$row") -ne 6 ]] || ! decode_args "$(cut -f6 <<<"$row")"; then
+      echo "FAIL  $name: its manifest row has no readable arguments (written before 0.3.0?); shoot it again" >&2
+      failed=$((failed + 1)); continue
+    fi
+    # set -e must be on inside the shot. Called from an if or after ||, bash
+    # turns it off, and a failed step would run on and record a pass.
+    set +e
+    out=$(set -e; cmd_shoot "$name" ${ARGS[@]+"${ARGS[@]}"})
+    rc=$?
+    set -e
+    if [[ $rc -eq 0 && "$out" == "$RUN"/* && -s "$out" ]] &&
+      awk -F'\t' -v n="$name" -v s="$stamp" -v f="${out##*/}" \
+        '$1 == n && $3 == s { k = split($4, w, " "); if (w[1] == "ok" && w[k] == f) hit = 1 } END { exit !hit }' "$manifest"; then
+      echo "ok    $name $out"; passed=$((passed + 1))
     else
-      echo "FAIL  $name" >&2; failed=$((failed + 1))
+      echo "FAIL  $name (exit $rc)" >&2; failed=$((failed + 1))
     fi
   done
-  echo "replayed $done_count, failed $failed"
+  echo "replayed $passed, failed $failed, build [$stamp]"
   [[ $failed -eq 0 ]]
 }
 

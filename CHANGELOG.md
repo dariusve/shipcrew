@@ -12,8 +12,11 @@
 - **Stricter crash check.** `com.x.App` no longer counts as running when only `com.x.AppWidget` is.
 - **`doctor` fails when the evidence folder is not git-ignored.**
 - **New commands:** `state` prints the checkout's stamp, `replay [name ...]` reruns recorded shots on the current build, and `cleanup --delete` removes the simulator.
+- **A pass needs evidence from this build.** Install, launch, location and screenshot failures stop the shot, and an empty screenshot is a failure. `replay` counts a shot only when it exits 0, leaves a non-empty screenshot and writes a manifest row naming that file and the current build; a name not in the manifest is a failure, not a skip.
+- **`--keep` runs the current build.** After a rebuild it installs the new build over the app (data kept) instead of launching the old binary. With no app installed it fails with a clear message.
+- **Shot names** are letters, digits, `.`, `_` and `-`, so a name cannot point outside the evidence folder.
 - `shoot` prints only the evidence path on stdout. Screenshot errors are no longer hidden.
-- **Manifest format:** column 4 also holds the evidence file name, and column 5 holds the shoot arguments quoted for `replay`. Manifests written before 0.3.0 cannot be replayed.
+- **Manifest format:** column 4 is the result (`ok <appearance> <size> <location> <file>` or `CRASHED`), column 5 the arguments for reading, column 6 the arguments hex-encoded. `replay` decodes column 6 into an array and never runs manifest text through the shell. Rows written before 0.3.0 cannot be replayed.
 
 ### Skills
 

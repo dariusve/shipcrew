@@ -24,23 +24,39 @@ shift
 case "$1" in
   list) [[ -f "$STUB/sim" ]] && printf '    %s (0000AAAA-0000-0000-0000-000000000001) (Booted)\n' "$(cat "$STUB/sim")" ;;
   create) echo "$2" >"$STUB/sim"; echo 0000AAAA-0000-0000-0000-000000000001 ;;
-  delete) rm -f "$STUB/sim" ;;
-  launch) echo "$3" >"$STUB/launched"; shift 3; printf '%s\n' "$@" >"$STUB/launch_args" ;;
-  get_app_container) echo "$STUB/container" ;;
+  delete) rm -f "$STUB/sim" "$STUB/installed-build" ;;
+  install)
+    [[ -n "${STUB_INSTALL_FAIL:-}" ]] && exit 1
+    cp "$3/build-id" "$STUB/installed-build" ;;
+  uninstall) rm -f "$STUB/installed-build" ;;
+  get_app_container) [[ -f "$STUB/installed-build" ]] || exit 2; echo "$STUB/container" ;;
+  launch)
+    [[ -f "$STUB/installed-build" ]] || exit 1
+    cp "$STUB/installed-build" "$STUB/running-build"
+    echo "$3" >"$STUB/launched"; shift 3; printf '%s\n' "$@" >"$STUB/launch_args" ;;
   spawn)
     if [[ "$3" == launchctl && ! -f "$STUB/crash" ]]; then
       printf '123\t0\tUIKitApplication:%s[0x1a2b][rb-legacy]\n' "${STUB_RUNNING:-$(cat "$STUB/launched")}"
     fi ;;
-  io) sleep "${STUB_SHOT_DELAY:-0}"; : >"${!#}"; echo "shot ${!#}" >>"$STUB/calls" ;;
+  io)
+    sleep "${STUB_SHOT_DELAY:-0}"
+    [[ -n "${STUB_SHOT_FAIL:-}" ]] && exit 1
+    if [[ -n "${STUB_SHOT_EMPTY:-}" ]]; then : >"${!#}"; else echo png >"${!#}"; fi
+    echo "shot ${!#}" >>"$STUB/calls" ;;
 esac
 exit 0
 EOF
 
-# xcodebuild: makes the .app folder where the script expects it.
+# xcodebuild: makes the .app folder where the script expects it, with a new
+# build id each time, so a test can tell which build the simulator ran.
 cat >"$STUB/bin/xcodebuild" <<'EOF'
 #!/bin/bash
+n=$(( $(cat "$STUB/builds" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$STUB/builds"
 while [[ $# -gt 0 ]]; do
-  [[ "$1" == -derivedDataPath ]] && mkdir -p "$2/Build/Products/Debug-iphonesimulator/MyApp.app"
+  if [[ "$1" == -derivedDataPath ]]; then
+    mkdir -p "$2/Build/Products/Debug-iphonesimulator/MyApp.app"
+    echo "$n" >"$2/Build/Products/Debug-iphonesimulator/MyApp.app/build-id"
+  fi
   shift
 done
 EOF
@@ -57,6 +73,7 @@ git -C "$REPO" -c user.email=t@example.com -c user.name=t commit -qm init
 export STUB PATH="$STUB/bin:$PATH"
 export VERIFY_REPO="$REPO" VERIFY_DERIVED="$WORK/dd" VERIFY_SOURCE_PATHS=Sources
 RUN="$REPO/tmp/verify/$(date +%Y-%m-%d)"
+BUILD_ID="$WORK/dd/Build/Products/Debug-iphonesimulator/MyApp.app/build-id"
 V() { /bin/bash "$SCRIPT" "$@"; }
 
 fails=0
@@ -114,7 +131,42 @@ check "replay of named shots succeeds" 'V replay home plain >/dev/null'
 check "replay reruns both shots" '[[ $(grep -c "simctl launch" "$STUB/calls") -eq 2 ]]'
 check "replay keeps the recorded args" 'V replay home >/dev/null && [[ "$(cat "$STUB/launch_args")" == "$(printf -- "-title\ntwo words")" ]]'
 check "replay writes new evidence" '[[ -f "$RUN/home-4.png" && -f "$RUN/plain-2.png" ]]'
-check "replay of a missing name skips it" 'out=$(V replay nosuch 2>&1); [[ "$out" == *"skip  nosuch"* ]]'
+check "replay of a missing name fails" 'rc=0; out=$(V replay nosuch 2>&1) || rc=$?; [[ $rc -ne 0 && "$out" == *"nosuch: not in"* ]]'
+check "a name cannot leave the evidence folder" '! V shoot ../escape --wait 0 >/dev/null 2>&1 && [[ ! -e "$REPO/tmp/verify/escape.png" ]]'
+
+# --- a pass needs real evidence -------------------------------------------------
+rows=$(wc -l <"$RUN/manifest.tsv")
+check "replay fails when the screenshot fails" 'rc=0; out=$(STUB_SHOT_FAIL=1 V replay plain 2>&1) || rc=$?; [[ $rc -ne 0 && "$out" == *"replayed 0, failed 1"* ]]'
+check "shoot fails when the screenshot fails" '! STUB_SHOT_FAIL=1 V shoot plain --wait 0 >/dev/null 2>&1'
+check "an empty screenshot is a failure" '! STUB_SHOT_EMPTY=1 V shoot plain --wait 0 >/dev/null 2>&1'
+check "an empty screenshot is not kept" '[[ -z "$(find "$RUN" -name "*.png" -empty)" ]]'
+check "a failed install is a failure" '! STUB_INSTALL_FAIL=1 V shoot plain --wait 0 >/dev/null 2>&1'
+check "none of those reached the manifest" '[[ $(wc -l <"$RUN/manifest.tsv") -eq $rows ]]'
+
+# --- --keep runs the current build ----------------------------------------------
+V shoot kept --wait 0 >/dev/null
+echo 'struct C {}' >"$REPO/Sources/C.swift"; V build >/dev/null
+: >"$STUB/calls"
+check "--keep after a rebuild installs the new build over the old" 'V shoot kept --wait 0 --keep >/dev/null 2>&1 && grep -q "simctl install" "$STUB/calls" && ! grep -q "simctl uninstall" "$STUB/calls"'
+check "the app that ran is the new build" '[[ "$(cat "$STUB/running-build")" == "$(cat "$BUILD_ID")" ]]'
+: >"$STUB/calls"
+check "--keep on the same build does not reinstall" 'V shoot kept --wait 0 --keep >/dev/null 2>&1 && ! grep -q "simctl install" "$STUB/calls"'
+echo 'struct D {}' >"$REPO/Sources/D.swift"; V build >/dev/null
+check "replaying a --keep shot after a rebuild runs the new build" 'V replay kept >/dev/null 2>&1 && [[ "$(cat "$STUB/running-build")" == "$(cat "$BUILD_ID")" ]]'
+xcrun simctl uninstall any com.example.MyApp
+check "--keep with no app installed fails clearly" 'out=$(V shoot kept --wait 0 --keep 2>&1 || true); [[ "$out" == *"shoot once without --keep"* ]]'
+
+# --- manifest arguments are data, never shell text ------------------------------
+weird=$'$(touch "$STUB/pwned")\ttab "q" \\ back\nnext line'
+V shoot weird --wait 0 -- "$weird" "" last >/dev/null
+check "replay passes odd arguments through unchanged" 'V replay weird >/dev/null && [[ "$(cat "$STUB/launch_args")" == "$(printf "%s\n" "$weird" "" last)" ]]'
+check "a manifest row keeps six columns" '[[ $(awk -F"\t" "\$1 == \"weird\" { print NF }" "$RUN/manifest.tsv" | sort -u) == 6 ]]'
+stamp=$(cat "$WORK/dd/verify-stamp.txt")
+printf 'evil\t00:00:00\t%s\tok light large no-location evil.png\t\t%s\n' "$stamp" 'x41 $(touch "$STUB/pwned")' >>"$RUN/manifest.tsv"
+printf 'old\t00:00:00\t%s\tlight large no-location old.png\t-a b\n' "$stamp" >>"$RUN/manifest.tsv"
+check "a tampered row is refused" 'rc=0; out=$(V replay evil 2>&1) || rc=$?; [[ $rc -ne 0 && "$out" == *"no readable arguments"* ]]'
+check "a row from before 0.3.0 is refused" 'rc=0; out=$(V replay old 2>&1) || rc=$?; [[ $rc -ne 0 && "$out" == *"no readable arguments"* ]]'
+check "nothing from the manifest was ever run" '[[ ! -e "$STUB/pwned" ]]'
 
 # --- lock ------------------------------------------------------------------
 : >"$STUB/calls"
