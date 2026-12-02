@@ -1,0 +1,14 @@
+home	07:03:13	752f758 files:da39a3ee diff:da39a3ee new:da39a3ee	ok light large no-location home.png	--wait 6 -- -title two\ words '' 	x2d2d77616974 x36 x2d2d x2d7469746c65 x74776f20776f726473 x
+dark	07:03:28	752f758 files:da39a3ee diff:da39a3ee new:da39a3ee	ok dark accessibility-extra-large 56.95,24.10 dark.png	--wait 5 --appearance dark --at 56.95\,24.10 --text-size accessibility-extra-large 	x2d2d77616974 x35 x2d2d617070656172616e6365 x6461726b x2d2d6174 x35362e39352c32342e3130 x2d2d746578742d73697a65 x6163636573736962696c6974792d65787472612d6c61726765
+plain	07:03:37	752f758 files:da39a3ee diff:da39a3ee new:da39a3ee	ok light large no-location plain.png	--wait 4 	x2d2d77616974 x34
+crashy	07:03:48	752f758 files:da39a3ee diff:da39a3ee new:da39a3ee	CRASHED	--wait 4 -- -crash 	x2d2d77616974 x34 x2d2d x2d6372617368
+keep1	07:03:57	752f758 files:da39a3ee diff:da39a3ee new:da39a3ee	ok light large no-location keep1.png	--wait 4 	x2d2d77616974 x34
+keep2	07:04:05	752f758 files:da39a3ee diff:da39a3ee new:da39a3ee	ok light large no-location keep2.png	--wait 4 --keep 	x2d2d77616974 x34 x2d2d6b656570
+keep3	07:04:25	752f758 files:32d6262b diff:14356e94 new:215a7987	ok light large no-location keep3.png	--wait 4 --keep 	x2d2d77616974 x34 x2d2d6b656570
+keep3	07:04:36	752f758 files:32d6262b diff:f2e290a7 new:215a7987	ok light large no-location keep3-2.png	--wait 4 --keep 	x2d2d77616974 x34 x2d2d6b656570
+home	07:04:46	752f758 files:32d6262b diff:f2e290a7 new:215a7987	ok light large no-location home-2.png	--wait 6 -- -title two\ words '' 	x2d2d77616974 x36 x2d2d x2d7469746c65 x74776f20776f726473 x
+dark	07:04:54	752f758 files:32d6262b diff:f2e290a7 new:215a7987	ok dark accessibility-extra-large 56.95,24.10 dark-2.png	--wait 5 --appearance dark --at 56.95\,24.10 --text-size accessibility-extra-large 	x2d2d77616974 x35 x2d2d617070656172616e6365 x6461726b x2d2d6174 x35362e39352c32342e3130 x2d2d746578742d73697a65 x6163636573736962696c6974792d65787472612d6c61726765
+home	07:05:03	752f758 files:32d6262b diff:f2e290a7 new:215a7987	ok light large no-location home-3.png	--wait 6 -- -title two\ words '' 	x2d2d77616974 x36 x2d2d x2d7469746c65 x74776f20776f726473 x
+crashy	07:05:10	752f758 files:32d6262b diff:f2e290a7 new:215a7987	CRASHED	--wait 4 -- -crash 	x2d2d77616974 x34 x2d2d x2d6372617368
+par1	07:05:26	752f758 files:32d6262b diff:f2e290a7 new:215a7987	ok light large no-location par1.png	--wait 4 	x2d2d77616974 x34
+par2	07:05:34	752f758 files:32d6262b diff:f2e290a7 new:215a7987	ok light large no-location par2.png	--wait 4 	x2d2d77616974 x34

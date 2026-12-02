@@ -1,0 +1,141 @@
+
+== build A
+2026-12-02 07:02:15.212 xcodebuild[10540:7766915] [MT] IDESchemeActionsInvocationRecord: Device <DVTiOSDeviceSimulatorPlaceholder: 0x7c7dd19cc0 (Any iOS Simulator Device | undefined_arch)> is missing operatingSystemVersion, operatingSystemVersionWithBuildNumber.
+warning: Traditional headermap style is no longer supported; please migrate to using separate headermaps and set 'ALWAYS_SEARCH_USER_PATHS' to NO. (in target 'SmokeApp' from project 'SmokeApp')
+built 752f758 files:da39a3ee diff:da39a3ee new:da39a3ee
+PASS  doctor passes after build
+
+== shoot home (first shot creates and boots the simulator)
+No runtime specified, using 'iOS 27.2 (27.2 - 24B8117) - com.apple.CoreSimulator.SimRuntime.iOS-27-2'
+created simulator Verify-SmokeApp-455344 3C563435-BA5B-4893-8ADB-2F4A0489D8AD
+Note: No display specified. Defaulting to display: B4B33EE7-77A3-4F23-8410-B1236312B76C (screenID: 1, name: LCD)
+Wrote screenshot to: <smoke-app>/tmp/verify/2026-12-02/home.png
+stdout: [<smoke-app>/tmp/verify/2026-12-02/home.png]
+marker=A
+launches=1
+seed=seeded
+arg=-title
+arg=two words
+arg=PASS  stdout is only the evidence path
+PASS  home.png is a real PNG
+PASS  build A ran
+PASS  seed_app ran on the clean install
+PASS  args arrived intact, empty one included
+launchctl label: 11623	0	UIKitApplication:com.example.SmokeApp[a546][rb-legacy]
+
+== shoot dark with location and large text
+Note: No display specified. Defaulting to display: B4B33EE7-77A3-4F23-8410-B1236312B76C (screenID: 1, name: LCD)
+Wrote screenshot to: <smoke-app>/tmp/verify/2026-12-02/dark.png
+PASS  dark.png is a real PNG
+Note: No display specified. Defaulting to display: B4B33EE7-77A3-4F23-8410-B1236312B76C (screenID: 1, name: LCD)
+Wrote screenshot to: <smoke-app>/tmp/verify/2026-12-02/plain.png
+PASS  location clear works on a shot without --at
+
+== crash check
+FAIL  the app is not running 4 s after launch (crash?)
+PASS  a crashing launch fails
+PASS  it is recorded as CRASHED
+PASS  and adds no ok row
+
+== --keep on the same build
+Note: No display specified. Defaulting to display: B4B33EE7-77A3-4F23-8410-B1236312B76C (screenID: 1, name: LCD)
+Wrote screenshot to: <smoke-app>/tmp/verify/2026-12-02/keep1.png
+launches=1
+launches=2
+PASS  data kept: second launch
+PASS  no reinstall on the same build
+
+== untracked file stamp (the original bug)
+PASS  doctor fails with a new untracked file
+2026-12-02 07:04:09.451 xcodebuild[13579:7781089] [MT] IDESchemeActionsInvocationRecord: Device <DVTiOSDeviceSimulatorPlaceholder: 0x7cc57e5cc0 (Any iOS Simulator Device | undefined_arch)> is missing operatingSystemVersion, operatingSystemVersionWithBuildNumber.
+PASS  doctor passes after rebuilding
+PASS  doctor fails after editing the untracked file
+
+== rebuild as B, then --keep
+2026-12-02 07:04:16.468 xcodebuild[13861:7782427] [MT] IDESchemeActionsInvocationRecord: Device <DVTiOSDeviceSimulatorPlaceholder: 0x7975ab9cc0 (Any iOS Simulator Device | undefined_arch)> is missing operatingSystemVersion, operatingSystemVersionWithBuildNumber.
+warning: Traditional headermap style is no longer supported; please migrate to using separate headermaps and set 'ALWAYS_SEARCH_USER_PATHS' to NO. (in target 'SmokeApp' from project 'SmokeApp')
+built 752f758 files:32d6262b diff:14356e94 new:215a7987
+stderr: note  the app on Verify-SmokeApp-455344 is not this build; installing this one over it (data kept)
+Note: No display specified. Defaulting to display: B4B33EE7-77A3-4F23-8410-B1236312B76C (screenID: 1, name: LCD)
+Wrote screenshot to: <smoke-app>/tmp/verify/2026-12-02/keep3.png
+marker=B
+launches=3
+seed=seededPASS  --keep after rebuild installs the new build
+PASS  build B ran
+PASS  installing over kept the data (third launch)
+PASS  the keep3 row carries the B stamp
+
+== rebuild as C, then replay (the reviewer's sequence)
+2026-12-02 07:04:26.918 xcodebuild[14319:7784285] [MT] IDESchemeActionsInvocationRecord: Device <DVTiOSDeviceSimulatorPlaceholder: 0x7893cf9cc0 (Any iOS Simulator Device | undefined_arch)> is missing operatingSystemVersion, operatingSystemVersionWithBuildNumber.
+warning: Traditional headermap style is no longer supported; please migrate to using separate headermaps and set 'ALWAYS_SEARCH_USER_PATHS' to NO. (in target 'SmokeApp' from project 'SmokeApp')
+built 752f758 files:32d6262b diff:f2e290a7 new:215a7987
+note  the app on Verify-SmokeApp-455344 is not this build; installing this one over it (data kept)
+Note: No display specified. Defaulting to display: B4B33EE7-77A3-4F23-8410-B1236312B76C (screenID: 1, name: LCD)
+Wrote screenshot to: <smoke-app>/tmp/verify/2026-12-02/keep3-2.png
+ok    keep3 <smoke-app>/tmp/verify/2026-12-02/keep3-2.png
+replayed 1, failed 0, build [752f758 files:32d6262b diff:f2e290a7 new:215a7987]
+marker=C
+launches=4
+seed=seededPASS  replayed --keep shot passes and installs C over B
+PASS  it ran C over the kept data (fourth launch)
+Note: No display specified. Defaulting to display: B4B33EE7-77A3-4F23-8410-B1236312B76C (screenID: 1, name: LCD)
+Wrote screenshot to: <smoke-app>/tmp/verify/2026-12-02/home-2.png
+ok    home <smoke-app>/tmp/verify/2026-12-02/home-2.png
+Note: No display specified. Defaulting to display: B4B33EE7-77A3-4F23-8410-B1236312B76C (screenID: 1, name: LCD)
+Wrote screenshot to: <smoke-app>/tmp/verify/2026-12-02/dark-2.png
+ok    dark <smoke-app>/tmp/verify/2026-12-02/dark-2.png
+replayed 2, failed 0, build [752f758 files:32d6262b diff:f2e290a7 new:215a7987]
+PASS  replay of home and dark passes
+PASS  new evidence, nothing overwritten
+Note: No display specified. Defaulting to display: B4B33EE7-77A3-4F23-8410-B1236312B76C (screenID: 1, name: LCD)
+Wrote screenshot to: <smoke-app>/tmp/verify/2026-12-02/home-3.png
+PASS  replayed home ran C with the same args
+PASS  every replayed row carries the C stamp
+
+== replay of a crashing shot fails
+PASS  replay crashy fails
+
+== replay when the screenshot cannot be saved
+Note: No display specified. Defaulting to display: B4B33EE7-77A3-4F23-8410-B1236312B76C (screenID: 1, name: LCD)
+An error was encountered processing the command (domain=NSCocoaErrorDomain, code=513):
+You don’t have permission to save the file “home-4.png” in the folder “2026-12-02”.
+You don’t have permission.
+To view or change permissions, select the item in the Finder and choose File > Get Info.
+Underlying error (domain=NSPOSIXErrorDomain, code=13):
+	The operation couldn’t be completed. Permission denied
+	Permission denied
+FAIL  screenshot failed
+FAIL  home (exit 1)
+replayed 0, failed 1, build [752f758 files:32d6262b diff:f2e290a7 new:215a7987]
+PASS  replay fails
+PASS  no ok row was added
+PASS  no file was added
+
+== two shots at once take turns
+PASS  both pass
+PASS  both screenshots exist
+
+== cleanup
+stopped Verify-SmokeApp-455344; evidence kept in <smoke-app>/tmp/verify/2026-12-02
+PASS  simulator is shut down
+deleted Verify-SmokeApp-455344; evidence kept in <smoke-app>/tmp/verify/2026-12-02
+PASS  simulator deleted
+PASS  evidence kept
+
+manifest:
+home	752f758 files:da39a3ee diff:da39a3ee new:da39a3ee	ok light large no-location home.png	--wait 6 -- -title two\ words '' 
+dark	752f758 files:da39a3ee diff:da39a3ee new:da39a3ee	ok dark accessibility-extra-large 56.95,24.10 dark.png	--wait 5 --appearance dark --at 56.95\,24.10 --text-size accessibility-extra-large 
+plain	752f758 files:da39a3ee diff:da39a3ee new:da39a3ee	ok light large no-location plain.png	--wait 4 
+crashy	752f758 files:da39a3ee diff:da39a3ee new:da39a3ee	CRASHED	--wait 4 -- -crash 
+keep1	752f758 files:da39a3ee diff:da39a3ee new:da39a3ee	ok light large no-location keep1.png	--wait 4 
+keep2	752f758 files:da39a3ee diff:da39a3ee new:da39a3ee	ok light large no-location keep2.png	--wait 4 --keep 
+keep3	752f758 files:32d6262b diff:14356e94 new:215a7987	ok light large no-location keep3.png	--wait 4 --keep 
+keep3	752f758 files:32d6262b diff:f2e290a7 new:215a7987	ok light large no-location keep3-2.png	--wait 4 --keep 
+home	752f758 files:32d6262b diff:f2e290a7 new:215a7987	ok light large no-location home-2.png	--wait 6 -- -title two\ words '' 
+dark	752f758 files:32d6262b diff:f2e290a7 new:215a7987	ok dark accessibility-extra-large 56.95,24.10 dark-2.png	--wait 5 --appearance dark --at 56.95\,24.10 --text-size accessibility-extra-large 
+home	752f758 files:32d6262b diff:f2e290a7 new:215a7987	ok light large no-location home-3.png	--wait 6 -- -title two\ words '' 
+crashy	752f758 files:32d6262b diff:f2e290a7 new:215a7987	CRASHED	--wait 4 -- -crash 
+par1	752f758 files:32d6262b diff:f2e290a7 new:215a7987	ok light large no-location par1.png	--wait 4 
+par2	752f758 files:32d6262b diff:f2e290a7 new:215a7987	ok light large no-location par2.png	--wait 4 
+
+SMOKE: all passed
